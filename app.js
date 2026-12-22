@@ -25,6 +25,26 @@ const current = (minnie) => {
 /** What the board shows: the game, or the board being edited. */
 const shown = (minnie) => (editing ? { state: D.stateFor(editing.l, editing.o), player: editing.player } : current(minnie));
 
+/* ---------- the keyboard's place ---------- */
+
+// A line can't hold the keyboard's focus while it's disabled (once played, or on MinnieMax's
+// turn), so the last one used with the keyboard is remembered, and gets the focus back.
+let keyboardAt = null;
+boardEl.addEventListener("keydown", (e) => { keyboardAt = e.target; });
+document.addEventListener("focusin", (e) => { if (keyboardAt) keyboardAt = boardEl.contains(e.target) ? e.target : null; });
+document.addEventListener("pointerdown", () => { keyboardAt = null; });
+
+/** If the focus was lost from the board, give it to the nearest line that can take it. */
+function keepKeyboardPlace(els, cols) {
+  const at = els.indexOf(keyboardAt);
+  const now = document.activeElement;
+  if (at < 0 || (now && now !== document.body && !now.disabled)) return;
+  const far = (i) => Math.hypot(Math.floor(i / cols) - Math.floor(at / cols), (i % cols) - (at % cols));
+  let to = -1;
+  els.forEach((el, i) => { if (!el.disabled && el.tabIndex >= 0 && (to < 0 || far(i) < far(to))) to = i; });
+  if (to >= 0) els[to].focus({ preventScroll: true });
+}
+
 /* ---------- drawing ---------- */
 
 /** The grid square at row r, column c: a dot, a line (and which), or a box (and which). */
@@ -49,7 +69,6 @@ function buildBoard() {
         el.className = "ps-plain " + cell.kind + (cell.dir ? " " + cell.dir : "");
         el.dataset.n = cell.n;
         el.dataset.kind = cell.kind;
-        el.setAttribute("role", "gridcell");
       }
       boardEl.appendChild(el);
       cells.push({ ...cell, el });
@@ -57,7 +76,7 @@ function buildBoard() {
   }
 }
 
-/** Where a line runs, for people who can't see it: "Line across, top row, from dot 1 to dot 2". */
+/** Where a line runs, for people who can't see it: "Line across, dot row 1, from dot 1 to dot 2". */
 function lineName(n) {
   if (n < D.ACROSS) {
     const r = Math.floor(n / D.W), c = n % D.W;
@@ -115,6 +134,7 @@ function render(minnie) {
   editEl.disabled = aiTurn;
   editEl.classList.toggle("ps-btn--primary", !!editing);
   clearEl.hidden = !editing;
+  keepKeyboardPlace(cells.map((cell) => cell.el), SIZE);
 }
 
 function hintText(state, player, over, playing, aiTurn) {
@@ -134,7 +154,7 @@ function hintText(state, player, over, playing, aiTurn) {
   const kind = D.outcome(score);
   if (kind === "win") return `${me} can force a win: draw the highlighted line.` + again;
   if (kind === "lose") return `${them} can force a win from here. The highlighted line holds out longest.` + again;
-  return `Best move, looking ${depth} moves ahead: the highlighted line.` + again;
+  return `Best move, looking ${depth === 1 ? "1 move" : `${depth} moves`} ahead: the highlighted line.` + again;
 }
 
 /* ---------- thinking ---------- */
@@ -197,6 +217,7 @@ function stopEditing(minnie) {
   const next = D.stateFor(l, o);
   if (next.l !== state.l || next.o !== state.o) minnie.pushState(next, player);
   else if (player !== was) minnie.replaceState(state, player);
+  else if (minnie.isAiTurn()) minnie.replaceState(state, player); // nothing changed, but MinnieMax was given this side meanwhile
   else think(minnie); // nothing changed: just show the advice again
 }
 
@@ -220,7 +241,7 @@ new MinnieMax({
   getMoves: ({ state }) => D.getMoves(state),
   getNextState: ({ state, player, move }) => D.getNextState(state, player, move),
   getStateScore: ({ state, player, movesRemaining }) => D.getStateScore(state, player, movesRemaining),
-  isGameOver: ({ state }) => D.isOver(state),
+  isGameOver: ({ state }) => !!editing || D.isOver(state), // MinnieMax waits while the board is being edited
   getStateKey: ({ state, player }) => state.l + state.o + player,
   isValidState: ({ state }) => {
     const fixed = D.normalize(state);
