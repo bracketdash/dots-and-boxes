@@ -12,7 +12,6 @@ const editEl = document.getElementById("edit");
 const clearEl = document.getElementById("clear");
 
 let scores = null;   // every move with its score, best first, for the position shown
-let editing = null;  // { l, o, player, top, length } while the board is being edited
 let cells = [];      // the grid, row by row: { el, kind: "dot" | "line" | "box", n }
 
 /* ---------- the position ---------- */
@@ -23,27 +22,12 @@ const current = (minnie) => {
 };
 
 /** What the board shows: the game, or the board being edited. */
-const shown = (minnie) => (editing ? { state: D.stateFor(editing.l, editing.o), player: editing.player } : current(minnie));
+const shown = (minnie) => (minnie.editing ? { state: D.stateFor(minnie.editing.state.l, minnie.editing.state.o), player: minnie.editing.player } : current(minnie));
 
-/* ---------- the keyboard's place ---------- */
+/* ---------- the keyboard ---------- */
 
-// A line can't hold the keyboard's focus while it's disabled (once played, or on MinnieMax's
-// turn), so the last one used with the keyboard is remembered, and gets the focus back.
-let keyboardAt = null;
-boardEl.addEventListener("keydown", (e) => { keyboardAt = e.target; });
-document.addEventListener("focusin", (e) => { if (keyboardAt) keyboardAt = boardEl.contains(e.target) ? e.target : null; });
-document.addEventListener("pointerdown", () => { keyboardAt = null; });
-
-/** If the focus was lost from the board, give it to the nearest line that can take it. */
-function keepKeyboardPlace(els, cols) {
-  const at = els.indexOf(keyboardAt);
-  const now = document.activeElement;
-  if (at < 0 || (now && now !== document.body && !now.disabled)) return;
-  const far = (i) => Math.hypot(Math.floor(i / cols) - Math.floor(at / cols), (i % cols) - (at % cols));
-  let to = -1;
-  els.forEach((el, i) => { if (!el.disabled && el.tabIndex >= 0 && (to < 0 || far(i) < far(to))) to = i; });
-  if (to >= 0) els[to].focus({ preventScroll: true });
-}
+// Arrow keys go to the next place that can be used, and the keyboard keeps its place when one turns off.
+const keys = Playset.grid.keys(boardEl, { cells: () => cells.map((cell) => cell.el), cols: SIZE });
 
 /* ---------- drawing ---------- */
 
@@ -91,8 +75,8 @@ function render(minnie) {
   const s = D.symbolOf(player);
   const over = D.isOver(state);
   const winner = D.winner(state);
-  const aiTurn = !editing && minnie.isAiTurn(); // MinnieMax is choosing its own move
-  const best = !editing && !over && scores && scores.length ? scores[0].move : -1;
+  const aiTurn = minnie.isAiTurn(); // MinnieMax is choosing its own move
+  const best = !minnie.editing && !over && scores ? scores[0].move : -1;
 
   for (const cell of cells) {
     const { el, kind, n } = cell;
@@ -101,16 +85,16 @@ function render(minnie) {
       el.classList.toggle("drawn", drawn);
       el.classList.toggle("is-suggested", n === best);
       const playable = !over && !aiTurn && !drawn;
-      el.disabled = !editing && (over || aiTurn);
-      el.tabIndex = editing || playable ? 0 : -1;
-      el.setAttribute("aria-disabled", String(!editing && !playable));
-      el.setAttribute("aria-label", lineName(n) + (drawn ? ", drawn" : "") + (n === best ? ", best move" : "") + (editing ? ", tap to " + (drawn ? "erase" : "draw") : ""));
+      el.disabled = !minnie.editing && (over || aiTurn);
+      el.tabIndex = minnie.editing || playable ? 0 : -1;
+      el.setAttribute("aria-disabled", String(!minnie.editing && !playable));
+      el.setAttribute("aria-label", lineName(n) + (drawn ? ", drawn" : "") + (n === best ? ", best move" : "") + (minnie.editing ? ", tap to " + (drawn ? "erase" : "draw") : ""));
     } else if (kind === "box") {
       const owner = state.o[n];
       el.className = "ps-plain box" + (owner !== "." ? " " + owner : "") + (over && owner !== winner ? " dim" : "");
       el.innerHTML = owner !== "." ? `<span class="ps-dot ${COLOR_CLASS[owner]}"></span>` : "";
       // Only a finished box can be changed, and only while editing.
-      const changeable = !!editing && owner !== ".";
+      const changeable = !!minnie.editing && owner !== ".";
       el.disabled = !changeable;
       el.tabIndex = changeable ? 0 : -1;
       const r = Math.floor(n / D.W) + 1, c = (n % D.W) + 1;
@@ -119,7 +103,7 @@ function render(minnie) {
   }
 
   boardEl.classList.toggle("over", over);
-  boardEl.classList.toggle("editing", !!editing);
+  boardEl.classList.toggle("editing", !!minnie.editing);
 
   const red = D.count(state.o, "r"), blue = D.count(state.o, "b");
   tallyEl.textContent = `Red ${red} · Blue ${blue}`;
@@ -127,33 +111,32 @@ function render(minnie) {
   if (over) statusEl.textContent = `${D.NAMES[winner]} wins, ${Math.max(red, blue)} to ${Math.min(red, blue)}!`;
   else statusEl.innerHTML = `<span class="ps-dot ${COLOR_CLASS[s]}"></span>${D.NAMES[s]} to move`;
 
-  hintEl.textContent = hintText(state, player, over, !minnie.shouldShowBestMove(), aiTurn);
+  hintEl.textContent = hintText(minnie, state, player, over, !minnie.shouldShowBestMove(), aiTurn);
   turnEl.textContent = D.NAMES[D.symbolOf(D.other(player))] + "'s turn instead";
   turnEl.disabled = aiTurn;
-  editEl.textContent = editing ? "Done" : "Edit board";
+  editEl.textContent = minnie.editing ? "Done" : "Edit board";
   editEl.disabled = aiTurn;
-  editEl.classList.toggle("ps-btn--primary", !!editing);
-  clearEl.hidden = !editing;
-  keepKeyboardPlace(cells.map((cell) => cell.el), SIZE);
+  editEl.classList.toggle("ps-btn--primary", !!minnie.editing);
+  clearEl.hidden = !minnie.editing;
+  keys.keep();
 }
 
-function hintText(state, player, over, playing, aiTurn) {
-  if (editing) return "Tap a line to draw or erase it, and tap a finished box to change whose it is. Tap Done when the board matches yours.";
+function hintText(minnie, state, player, over, playing, aiTurn) {
+  if (minnie.editing) return "Tap a line to draw or erase it, and tap a finished box to change whose it is. Tap Done when the board matches yours.";
   if (over) return "Undo a move, edit the board or start a new game.";
   const me = D.NAMES[D.symbolOf(player)];
   const them = D.NAMES[D.symbolOf(D.other(player))];
   if (aiTurn) return `MinnieMax is choosing ${me}'s move…`;
   if (playing) return "Your move: tap the gap between two dots to draw a line. Finish a box to take it and go again.";
   if (!scores) return "Thinking…";
-  if (!scores.length) return "";
-  const { move, score, depth } = scores[0];
+  const { move, depth } = scores[0];
   // Finishing a box earns another turn, unless that was the last line.
   const boxes = D.finishes(state.l, move);
   const last = D.isOver(D.getNextState(state, player, move).state);
   const again = boxes && !last ? ` It finishes ${boxes === 2 ? "two boxes" : "a box"}, so ${me} goes again.` : "";
-  const kind = D.outcome(score);
-  if (kind === "win") return `${me} can force a win: draw the highlighted line.` + again;
-  if (kind === "lose") return `${them} can force a win from here. The highlighted line holds out longest.` + again;
+  const { outcome } = MinnieMax.readScore(scores[0], D.WIN);
+  if (outcome === "win") return `${me} can force a win: draw the highlighted line.` + again;
+  if (outcome === "lose") return `${them} can force a win from here. The highlighted line holds out longest.` + again;
   return `Best move, looking ${depth === 1 ? "1 move" : `${depth} moves`} ahead: the highlighted line.` + again;
 }
 
@@ -162,12 +145,9 @@ function hintText(state, player, over, playing, aiTurn) {
 function think(minnie) {
   scores = null;
   render(minnie);
-  if (editing || !minnie.shouldShowBestMove()) return; // "Highlight best move" is off, or MinnieMax is to move
-  const { state, player } = current(minnie);
-  if (D.isOver(state)) return;
-  minnie.getScoredMoves(state, player).then((scored) => {
-    if (!scored || editing || !minnie.shouldShowBestMove()) return; // the board changed while it was waiting to think
-    scores = scored;
+  minnie.getSuggestions().then((moves) => {
+    if (!moves) return; // nothing to show, or the board has changed since
+    scores = moves;
     render(minnie);
   });
 }
@@ -175,61 +155,28 @@ function think(minnie) {
 /* ---------- moves and tools ---------- */
 
 function play(minnie, line) {
-  if (editing || minnie.isAiTurn()) return;
+  if (minnie.editing || minnie.isAiTurn()) return;
   const { state, player } = current(minnie);
   if (D.isOver(state) || state.l[line] !== "0") return;
   const next = D.getNextState(state, player, line);
   minnie.pushState(next.state, next.player); // onChange thinks about the new board
 }
 
-/** Hand the turn to the other player without moving anything. */
-function switchTurn(minnie) {
-  if (editing) {
-    editing.player = D.other(editing.player);
-    return render(minnie);
-  }
-  const { state, player } = current(minnie);
-  minnie.replaceState(state, D.other(player));
-}
-
-function startEditing(minnie) {
-  const { state, player } = current(minnie);
-  editing = { l: state.l, o: state.o, player, top: minnie.getState(), length: minnie.history.length };
-  think(minnie);
-}
-
 /** Editing: a line is drawn or erased; a finished box changes hands. */
 function editCell(minnie, kind, n) {
   if (kind === "line") {
-    editing.l = editing.l.slice(0, n) + (editing.l[n] === "1" ? "0" : "1") + editing.l.slice(n + 1);
-  } else if (editing.o[n] !== ".") {
-    editing.o = editing.o.slice(0, n) + (editing.o[n] === "r" ? "b" : "r") + editing.o.slice(n + 1);
+    minnie.editing.state.l = minnie.editing.state.l.slice(0, n) + (minnie.editing.state.l[n] === "1" ? "0" : "1") + minnie.editing.state.l.slice(n + 1);
+  } else if (minnie.editing.state.o[n] !== ".") {
+    minnie.editing.state.o = minnie.editing.state.o.slice(0, n) + (minnie.editing.state.o[n] === "r" ? "b" : "r") + minnie.editing.state.o.slice(n + 1);
   }
-  ({ o: editing.o } = D.stateFor(editing.l, editing.o)); // a newly finished box is red's until changed
+  ({ o: minnie.editing.state.o } = D.stateFor(minnie.editing.state.l, minnie.editing.state.o)); // a newly finished box is red's until changed
   render(minnie);
 }
 
 /** Keep the edited board as a new step, so Undo brings back the old one. */
 function stopEditing(minnie) {
-  const { l, o, player } = editing;
-  const { state, player: was } = current(minnie);
-  editing = null;
-  const next = D.stateFor(l, o);
-  if (next.l !== state.l || next.o !== state.o) minnie.pushState(next, player);
-  else if (player !== was) minnie.replaceState(state, player);
-  else if (minnie.isAiTurn()) minnie.replaceState(state, player); // nothing changed, but MinnieMax was given this side meanwhile
-  else think(minnie); // nothing changed: just show the advice again
-}
-
-/** Arrow keys move between the lines (and the boxes, while editing), passing over the dots. */
-function moveFocus(e) {
-  const i = cells.findIndex((cell) => cell.el === e.target);
-  if (i < 0) return;
-  const skip = (j) => cells[j].kind === "dot" || cells[j].el.tabIndex < 0;
-  const to = Playset.grid.arrow(i, e.key, SIZE, SIZE, { skip });
-  if (to < 0) return;
-  e.preventDefault();
-  if (to !== i) cells[to].el.focus();
+  const { l, o } = minnie.editing.state;
+  minnie.stopEditing(D.stateFor(l, o));
 }
 
 buildBoard();
@@ -241,38 +188,33 @@ new MinnieMax({
   getMoves: ({ state }) => D.getMoves(state),
   getNextState: ({ state, player, move }) => D.getNextState(state, player, move),
   getStateScore: ({ state, player, movesRemaining }) => D.getStateScore(state, player, movesRemaining),
-  isGameOver: ({ state }) => !!editing || D.isOver(state), // MinnieMax waits while the board is being edited
+  isGameOver: ({ state }) => D.isOver(state),
   getStateKey: ({ state, player }) => state.l + state.o + player,
   isValidState: ({ state }) => {
     const fixed = D.normalize(state);
     return !!state && fixed.l === state.l && fixed.o === state.o;
   },
-  onChange: ({ minnie }) => {
-    // Undo and New Game drop an unfinished edit; changing how far to think keeps it.
-    if (editing && (minnie.history.length !== editing.length || minnie.getState() !== editing.top)) editing = null;
-    think(minnie);
-  },
+  onChange: ({ minnie }) => think(minnie),
   onReady: ({ minnie }) => {
     boardEl.addEventListener("click", (e) => {
       const el = e.target.closest(".line, .box");
       if (!el) return;
       const n = Number(el.dataset.n);
-      if (editing) editCell(minnie, el.dataset.kind, n);
+      if (minnie.editing) editCell(minnie, el.dataset.kind, n);
       else if (el.dataset.kind === "line") play(minnie, n);
     });
-    boardEl.addEventListener("keydown", moveFocus);
-    turnEl.addEventListener("click", () => switchTurn(minnie));
-    editEl.addEventListener("click", () => (editing ? stopEditing(minnie) : startEditing(minnie)));
+    turnEl.addEventListener("click", () => minnie.switchTurn());
+    editEl.addEventListener("click", () => (minnie.editing ? stopEditing(minnie) : minnie.startEditing()));
     clearEl.addEventListener("click", () => {
-      if (!editing) return;
-      editing.l = "0".repeat(D.LINES);
-      editing.o = ".".repeat(D.BOXES);
+      if (!minnie.editing) return;
+      minnie.editing.state.l = "0".repeat(D.LINES);
+      minnie.editing.state.o = ".".repeat(D.BOXES);
       render(minnie);
     });
     window.DotsBoxesApp = {
-      minnie, play, switchTurn,
+      minnie, play,
       get scores() { return scores; },
-      get editing() { return !!editing; },
+      get editing() { return !!minnie.editing; },
     };
   },
 });
