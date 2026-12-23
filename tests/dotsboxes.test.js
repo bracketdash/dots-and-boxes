@@ -136,5 +136,28 @@ function canWin(state, player) {
   const takeIt = playLines([0, 12, 3]);
   eq("with a box to take and nothing to lose by it, it takes the box", (await search(takeIt.state, takeIt.player, 4))[0].move, 13);
 
+  {
+    /* ---------- the last turn, marked on the board ---------- */
+    const G = require("../dotsboxes.js");
+    let wrong = 0, runs = 0;
+    for (let g = 0; g < 30; g++) {
+      const history = [{ state: G.initialState(), player: 1 }];
+      let turn = [], mover = 0;
+      for (let k = 0; k < 80; k++) {
+        const { state, player } = history[history.length - 1], moves = G.isOver(state) ? [] : G.getMoves(state, player);
+        if (!moves.length) break;
+        const m = moves[Math.floor(Math.random() * moves.length)], next = G.getNextState(state, player, m);
+        turn = player === mover ? [m, ...turn] : [m];
+        mover = player;
+        history.push(next);
+        if (turn.length > 1) runs++;
+        if (JSON.stringify(G.lastMoves(history)) !== JSON.stringify(turn)) wrong++;
+      }
+    }
+    eq("the last turn is found in random games, every line of it", wrong, 0);
+    check("some of those turns had more than one move", runs > 10, runs);
+    eq("no last turn in a new game", G.lastMoves([{ state: G.initialState(), player: 1 }]), []);
+  }
+
   done();
 })();

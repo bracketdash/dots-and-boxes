@@ -7,6 +7,7 @@ const boardEl = document.getElementById("board");
 const statusEl = document.getElementById("status");
 const tallyEl = document.getElementById("tally");
 const hintEl = document.getElementById("hint");
+const undoEl = document.getElementById("undo");
 const turnEl = document.getElementById("switch-turn");
 const editEl = document.getElementById("edit");
 const clearEl = document.getElementById("clear");
@@ -78,17 +79,20 @@ function render(minnie) {
   const aiTurn = minnie.isAiTurn(); // MinnieMax is choosing its own move
   const best = !minnie.editing && !over && scores ? scores[0].move : -1;
 
+  const last = new Set(minnie.editing ? [] : D.lastMoves(minnie.history));
+
   for (const cell of cells) {
     const { el, kind, n } = cell;
     if (kind === "line") {
       const drawn = state.l[n] === "1";
       el.classList.toggle("drawn", drawn);
+      el.classList.toggle("last", last.has(n));
       el.classList.toggle("is-suggested", n === best);
       const playable = !over && !aiTurn && !drawn;
       el.disabled = !minnie.editing && (over || aiTurn);
       el.tabIndex = minnie.editing || playable ? 0 : -1;
       el.setAttribute("aria-disabled", String(!minnie.editing && !playable));
-      el.setAttribute("aria-label", lineName(n) + (drawn ? ", drawn" : "") + (n === best ? ", best move" : "") + (minnie.editing ? ", tap to " + (drawn ? "erase" : "draw") : ""));
+      el.setAttribute("aria-label", lineName(n) + (drawn ? ", drawn" : "") + (last.has(n) ? ", last turn" : "") + (n === best ? ", best move" : "") + (minnie.editing ? ", tap to " + (drawn ? "erase" : "draw") : ""));
     } else if (kind === "box") {
       const owner = state.o[n];
       el.className = "ps-plain box" + (owner !== "." ? " " + owner : "") + (over && owner !== winner ? " dim" : "");
@@ -112,6 +116,7 @@ function render(minnie) {
   else statusEl.innerHTML = `<span class="ps-dot ${COLOR_CLASS[s]}"></span>${D.NAMES[s]} to move`;
 
   hintEl.textContent = hintText(minnie, state, player, over, !minnie.shouldShowBestMove(), aiTurn);
+  undoEl.disabled = !minnie.canUndo();
   turnEl.textContent = D.NAMES[D.symbolOf(D.other(player))] + "'s turn instead";
   turnEl.disabled = aiTurn;
   editEl.textContent = minnie.editing ? "Done" : "Edit board";
@@ -203,6 +208,7 @@ new MinnieMax({
       if (minnie.editing) editCell(minnie, el.dataset.kind, n);
       else if (el.dataset.kind === "line") play(minnie, n);
     });
+    undoEl.addEventListener("click", () => minnie.undo());
     turnEl.addEventListener("click", () => minnie.switchTurn());
     editEl.addEventListener("click", () => (minnie.editing ? stopEditing(minnie) : minnie.startEditing()));
     clearEl.addEventListener("click", () => {

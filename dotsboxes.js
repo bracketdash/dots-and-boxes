@@ -119,10 +119,30 @@
     return "even";
   }
 
+  /**
+   * The lines drawn on the last turn, to mark them on the board: more than one when finishing a box
+   * earned another go. None after a new game or an edited board.
+   */
+  function lastMoves(history) {
+    const lines = [];
+    for (let i = history.length - 1; i > 0; i--) {
+      const { state, player } = history[i - 1];
+      if (lines.length && player !== history[history.length - 2].player) break;
+      const before = normalize(state), now = history[i].state;
+      const line = getMoves(before).find((m) => {
+        const next = getNextState(before, player, m).state;
+        return next.l === now.l && next.o === now.o;
+      });
+      if (line === undefined) break;
+      lines.push(line);
+    }
+    return lines;
+  }
+
   const api = {
     W, H, ACROSS, LINES, BOXES, WIN, NAMES, SIDES, BOXES_OF, across, down, initialState, isOver, sidesDrawn,
     count, finishes, givesAway, getMoves, getNextState, stateFor, normalize, winner, getStateScore, outcome,
-    symbolOf, other,
+    symbolOf, other, lastMoves,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.DotsBoxes = api;
