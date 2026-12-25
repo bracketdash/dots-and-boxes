@@ -1,5 +1,5 @@
 const D = window.DotsBoxes;
-const STORAGE_KEY = "dotsandboxeshelper";
+const STORAGE_KEY = "dotsandboxes";
 const SIZE = 2 * D.W + 1; // the board's grid: 7 × 7 dots, lines and boxes
 const COLOR_CLASS = { r: "ps-dot--red", b: "ps-dot--blue" };
 
