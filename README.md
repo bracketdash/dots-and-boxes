@@ -1,4 +1,4 @@
-# Dots and Boxes Helper
+# Dots and Boxes
 
 1. Go here: https://bracketdash.github.io/dots-and-boxes/
 2. Play the game as normal: tap the gap between two dots to draw a line. Draw the fourth side of a box to take it, and you go again. Red goes first, and the count of boxes shows under whose turn it is. Most boxes wins. The lines drawn on the last turn are edged in yellow.
