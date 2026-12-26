@@ -12,6 +12,7 @@ const turnEl = document.getElementById("switch-turn");
 const editEl = document.getElementById("edit");
 const clearEl = document.getElementById("clear");
 
+let tools = null;    // the buttons beside the board
 let scores = null;   // every move with its score, best first, for the position shown
 let cells = [];      // the grid, row by row: { el, kind: "dot" | "line" | "box", n }
 
@@ -116,13 +117,7 @@ function render(minnie) {
   else statusEl.innerHTML = `<span class="ps-dot ${COLOR_CLASS[s]}"></span>${D.NAMES[s]} to move`;
 
   hintEl.textContent = hintText(minnie, state, player, over, !minnie.shouldShowBestMove(), aiTurn);
-  undoEl.disabled = !minnie.canUndo();
-  turnEl.textContent = D.NAMES[D.symbolOf(D.other(player))] + "'s turn instead";
-  turnEl.disabled = aiTurn;
-  editEl.textContent = minnie.editing ? "Done" : "Edit board";
-  editEl.disabled = aiTurn;
-  editEl.classList.toggle("ps-btn--primary", !!minnie.editing);
-  clearEl.hidden = !minnie.editing;
+  tools?.show();
   keys.keep();
 }
 
@@ -148,10 +143,7 @@ function hintText(minnie, state, player, over, playing, aiTurn) {
 /* ---------- thinking ---------- */
 
 function think(minnie) {
-  scores = null;
-  render(minnie);
-  minnie.getSuggestions().then((moves) => {
-    if (!moves) return; // nothing to show, or the board has changed since
+  minnie.suggest((moves) => { // at once with none, then again with some to show
     scores = moves;
     render(minnie);
   });
@@ -208,14 +200,15 @@ new MinnieMax({
       if (minnie.editing) editCell(minnie, el.dataset.kind, n);
       else if (el.dataset.kind === "line") play(minnie, n);
     });
-    undoEl.addEventListener("click", () => minnie.undo());
-    turnEl.addEventListener("click", () => minnie.switchTurn());
-    editEl.addEventListener("click", () => (minnie.editing ? stopEditing(minnie) : minnie.startEditing()));
-    clearEl.addEventListener("click", () => {
-      if (!minnie.editing) return;
-      minnie.editing.state.l = "0".repeat(D.LINES);
-      minnie.editing.state.o = ".".repeat(D.BOXES);
-      render(minnie);
+    tools = MinnieMax.bindTools(minnie, {
+      undo: undoEl, turn: turnEl, edit: editEl, clear: clearEl,
+      turnText: (player) => D.NAMES[D.symbolOf(player)] + "'s turn instead",
+      onDone: () => stopEditing(minnie),
+      onClear() {
+        minnie.editing.state.l = "0".repeat(D.LINES);
+        minnie.editing.state.o = ".".repeat(D.BOXES);
+      },
+      onDraft: () => render(minnie),
     });
     window.DotsBoxesApp = {
       minnie, play,
